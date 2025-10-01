@@ -63,7 +63,7 @@ Replace the placeholders in your connection string:
 
 Your final connection string should look like:
 ```
-mongodb+srv://n8n_user:YourSecurePassword@cluster-name.xxxxx.mongodb.net/n8n_chat_demo?retryWrites=true&w=majority
+mongodb+srv://n8n_user:<password>@cluster-name.xxxxx.mongodb.net/n8n_chat_demo?retryWrites=true&w=majority
 ```
 
 ## 7. Configure n8n MongoDB Credentials
