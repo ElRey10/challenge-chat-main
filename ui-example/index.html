@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>n8n AI Chat Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            opacity: 0.9;
+            font-size: 1.1rem;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            padding: 30px;
+        }
+
+        .section {
+            background: #f8f9fa;
+            border-radius: 15px;
+            padding: 25px;
+            border: 2px solid #e9ecef;
+        }
+
+        .section h2 {
+            color: #495057;
+            margin-bottom: 20px;
+            font-size: 1.4rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .section h2::before {
+            content: "💬";
+            font-size: 1.2em;
+        }
+
+        .section:nth-child(2) h2::before { content: "🧵"; }
+        .section:nth-child(3) h2::before { content: "💭"; }
+        .section:nth-child(4) h2::before { content: "🔗"; }
+
+        .input-group {
+            margin-bottom: 20px;
+        }
+
+        .input-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #495057;
+        }
+
+        .input-group input,
+        .input-group textarea {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid #dee2e6;
+            border-radius: 10px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+
+        .input-group input:focus,
+        .input-group textarea:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .input-group textarea {
+            resize: vertical;
+            min-height: 80px;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            width: 100%;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .response {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 10px;
+            border: 2px solid #dee2e6;
+            background: white;
+            min-height: 60px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            overflow-y: auto;
+            max-height: 200px;
+        }
+
+        .response.success {
+            border-color: #28a745;
+            background: #f8fff9;
+        }
+
+        .response.error {
+            border-color: #dc3545;
+            background: #fff8f8;
+            color: #dc3545;
+        }
+
+        .threads-list {
+            margin-top: 15px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        .thread-item {
+            background: white;
+            padding: 10px;
+            margin-bottom: 8px;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            font-size: 12px;
+        }
+
+        .thread-item:hover {
+            background: #e9ecef;
+        }
+
+        .thread-item.selected {
+            background: #667eea;
+            color: white;
+            border-color: #667eea;
+        }
+
+        .loading {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-right: 8px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        @media (max-width: 768px) {
+            .main-content {
+                grid-template-columns: 1fr;
+                gap: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🤖 n8n AI Chat Demo</h1>
+            <p>Test the complete AI chat workflow with threads and connections</p>
+        </div>
+
+        <div class="main-content">
+            <!-- Chat Section -->
+            <div class="section">
+                <h2>Basic Chat</h2>
+                <div class="input-group">
+                    <label for="chatMessage">Message</label>
+                    <textarea id="chatMessage" placeholder="Ask me anything...">What is the weather like today?</textarea>
+                </div>
+                <button class="btn" onclick="sendChatMessage()">
+                    <span id="chatLoading" class="loading" style="display: none;"></span>
+                    Send Message
+                </button>
+                <div id="chatResponse" class="response"></div>
+            </div>
+
+            <!-- Thread Creation -->
+            <div class="section">
+                <h2>Create Thread</h2>
+                <div class="input-group">
+                    <label for="selectedText">Selected Text</label>
+                    <textarea id="selectedText" placeholder="Text to create thread from...">Partly cloudy: 3–4 oktas</textarea>
+                </div>
+                <div class="input-group">
+                    <label for="threadTitle">Thread Title</label>
+                    <input type="text" id="threadTitle" placeholder="Thread title..." value="Weather Discussion">
+                </div>
+                <button class="btn" onclick="createThread()">
+                    <span id="threadLoading" class="loading" style="display: none;"></span>
+                    Create Thread
+                </button>
+                <div id="threadResponse" class="response"></div>
+                <div id="threadsList" class="threads-list"></div>
+            </div>
+
+            <!-- Thread Messaging -->
+            <div class="section">
+                <h2>Thread Message</h2>
+                <div class="input-group">
+                    <label for="threadId">Thread ID</label>
+                    <input type="text" id="threadId" placeholder="Select a thread from above or paste ID...">
+                </div>
+                <div class="input-group">
+                    <label for="threadMessage">Message</label>
+                    <textarea id="threadMessage" placeholder="Message for this thread...">Tell me more about partly cloudy conditions</textarea>
+                </div>
+                <button class="btn" onclick="sendThreadMessage()">
+                    <span id="threadMsgLoading" class="loading" style="display: none;"></span>
+                    Send to Thread
+                </button>
+                <div id="threadMsgResponse" class="response"></div>
+            </div>
+
+            <!-- Connect Threads -->
+            <div class="section">
+                <h2>Connect Threads</h2>
+                <div class="input-group">
+                    <label for="threadId1">First Thread ID</label>
+                    <input type="text" id="threadId1" placeholder="First thread ID...">
+                </div>
+                <div class="input-group">
+                    <label for="threadId2">Second Thread ID</label>
+                    <input type="text" id="threadId2" placeholder="Second thread ID...">
+                </div>
+                <button class="btn" onclick="connectThreads()">
+                    <span id="connectLoading" class="loading" style="display: none;"></span>
+                    Connect Threads
+                </button>
+                <div id="connectResponse" class="response"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8080/api';
+        let createdThreads = [];
+
+        function showLoading(elementId, show) {
+            document.getElementById(elementId).style.display = show ? 'inline-block' : 'none';
+        }
+
+        function showResponse(elementId, data, isError = false) {
+            const element = document.getElementById(elementId);
+            element.textContent = JSON.stringify(data, null, 2);
+            element.className = `response ${isError ? 'error' : 'success'}`;
+        }
+
+        async function apiCall(endpoint, data) {
+            try {
+                console.log(`Making API call to: ${API_BASE}/${endpoint}`);
+                console.log('Request data:', data);
+                
+                const response = await fetch(`${API_BASE}/${endpoint}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(data),
+                    mode: 'cors' // Explicitly enable CORS
+                });
+                
+                console.log('Response status:', response.status);
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                
+                const result = await response.json();
+                console.log('Response data:', result);
+                return result;
+            } catch (error) {
+                console.error('API call failed:', error);
+                throw error;
+            }
+        }
+
+        async function sendChatMessage() {
+            const message = document.getElementById('chatMessage').value;
+            if (!message.trim()) return;
+
+            showLoading('chatLoading', true);
+            try {
+                const response = await apiCall('chat.message', {
+                    conversationId: 'c_demo_' + Date.now(),
+                    message: message
+                });
+                showResponse('chatResponse', response);
+            } catch (error) {
+                showResponse('chatResponse', { error: error.message }, true);
+            }
+            showLoading('chatLoading', false);
+        }
+
+        async function createThread() {
+            const selectedText = document.getElementById('selectedText').value;
+            const title = document.getElementById('threadTitle').value;
+            if (!selectedText.trim()) return;
+
+            showLoading('threadLoading', true);
+            try {
+                const response = await apiCall('thread.create', {
+                    conversationId: 'c_demo_' + Date.now(),
+                    selectedText: selectedText,
+                    title: title || 'Untitled Thread'
+                });
+                showResponse('threadResponse', response);
+                
+                if (response.threadId) {
+                    createdThreads.push({
+                        id: response.threadId,
+                        title: title || 'Untitled Thread',
+                        text: selectedText.substring(0, 50) + '...'
+                    });
+                    updateThreadsList();
+                }
+            } catch (error) {
+                showResponse('threadResponse', { error: error.message }, true);
+            }
+            showLoading('threadLoading', false);
+        }
+
+        function updateThreadsList() {
+            const container = document.getElementById('threadsList');
+            container.innerHTML = createdThreads.map(thread => `
+                <div class="thread-item" onclick="selectThread('${thread.id}')">
+                    <strong>${thread.title}</strong><br>
+                    <small>ID: ${thread.id}</small><br>
+                    <small>${thread.text}</small>
+                </div>
+            `).join('');
+        }
+
+        function selectThread(threadId) {
+            document.getElementById('threadId').value = threadId;
+            
+            // Update visual selection
+            document.querySelectorAll('.thread-item').forEach(item => {
+                item.classList.remove('selected');
+            });
+            event.target.closest('.thread-item').classList.add('selected');
+            
+            // Auto-fill connect thread fields if empty
+            if (!document.getElementById('threadId1').value) {
+                document.getElementById('threadId1').value = threadId;
+            } else if (!document.getElementById('threadId2').value && document.getElementById('threadId1').value !== threadId) {
+                document.getElementById('threadId2').value = threadId;
+            }
+        }
+
+        async function sendThreadMessage() {
+            const threadId = document.getElementById('threadId').value;
+            const message = document.getElementById('threadMessage').value;
+            if (!threadId.trim() || !message.trim()) return;
+
+            showLoading('threadMsgLoading', true);
+            try {
+                const response = await apiCall('thread.message', {
+                    threadId: threadId,
+                    message: message
+                });
+                showResponse('threadMsgResponse', response);
+            } catch (error) {
+                showResponse('threadMsgResponse', { error: error.message }, true);
+            }
+            showLoading('threadMsgLoading', false);
+        }
+
+        async function connectThreads() {
+            const threadId1 = document.getElementById('threadId1').value;
+            const threadId2 = document.getElementById('threadId2').value;
+            if (!threadId1.trim() || !threadId2.trim()) return;
+
+            showLoading('connectLoading', true);
+            try {
+                const response = await apiCall('threads.connect', {
+                    threadId1: threadId1,
+                    threadId2: threadId2
+                });
+                showResponse('connectResponse', response);
+            } catch (error) {
+                showResponse('connectResponse', { error: error.message }, true);
+            }
+            showLoading('connectLoading', false);
+        }
+
+        // Auto-generate conversation IDs
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('n8n AI Chat Demo loaded');
+        });
+    </script>
+</body>
+</html>

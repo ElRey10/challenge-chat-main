@@ -1,0 +1,1211 @@
+{
+  "name": "final-mongo",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json;\nfunction req(field){ if(body[field] === undefined || body[field] === null) throw new Error('Missing field: ' + field); }\nreq('conversationId');\nreq('selectedText');\n\n//const threadId = 't_' + Math.random().toString(36).slice(2, 10);\n\nconst thread = {\n  conversation_id: body.conversationId,\n  source_message_id: body.sourceMessageId || null,\n  selected_text: body.selectedText,\n  selection_start: body.selection?.start || null,\n  selection_end: body.selection?.end || null,\n  title: body.title || 'Thread from highlight',\n  created_at: new Date().toISOString()\n};\nconsole.log((thread))\nreturn [{ json:  thread  }];"
+      },
+      "id": "62a01539-13d4-4492-9fa8-be972b8f4729",
+      "name": "Prepare Thread",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        -404
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "threads",
+        "fields": "={{$json.keys().join(',')}}",
+        "options": {
+          "dateFields": "",
+          "useDotNotation": false
+        }
+      },
+      "id": "166ee6da-89a2-48f4-b7e6-10781076effd",
+      "name": "Insert Thread",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1,
+      "position": [
+        432,
+        -404
+      ],
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nreturn [{ json: { threadId: input._id, ok: true } }];"
+      },
+      "id": "ee7b2948-53e3-4363-b38c-3309ef4359e0",
+      "name": "Thread Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -404
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nif (!input || !input._id) {\n  throw new Error('Thread not found');\n}\nreturn [{ json: { ...input, thread: input } }];"
+      },
+      "id": "2f9044fb-5ce4-45ec-bae8-c0c30eda4856",
+      "name": "Validate Thread",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        -212
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const messages = $input.all();\nconst threadData = $('Validate Thread').first().json;\nconst requestData = $('Router1').first().json;\n\nconsole.log('Thread messages received:', messages.length);\nconsole.log('Thread data:', JSON.stringify(threadData, null, 2));\n\n// Handle case where no thread messages exist yet\nlet history = [];\nif (messages && messages.length > 0) {\n  // Filter out any invalid messages and format for AI context\n  history = messages\n    .filter(item => item.json && item.json.message_type && item.json.content)\n    .map(item => ({\n      role: item.json.message_type === 'user' ? 'user' : 'assistant',\n      content: item.json.content\n    }));\n}\n\nconsole.log('Formatted thread history:', JSON.stringify(history, null, 2));\n\nreturn [{\n  json: {\n    ...requestData,\n    thread: threadData,\n    history: history\n  }\n}];"
+      },
+      "id": "ec3fc898-9193-468d-8558-3f90d62c81f4",
+      "name": "Prepare Thread Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1072,
+        -212
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get data from Summary Agent (AI response) and original context\nconst summaryInput = $input.first().json;\nconst combinedSummary = summaryInput.response || summaryInput.output || summaryInput.text || '';\n\n// Get the original data that was passed to Summary Agent\nconst contextData = $('Prepare Connect1').first().json;\n\nconsole.log('Context data keys:', Object.keys(contextData));\nconsole.log('Source Thread ID:', contextData.sourceThreadId);\nconsole.log('Target Thread ID:', contextData.targetThreadId);\n\n// The new structure uses sourceThreadId and targetThreadId instead of full objects\nif (!contextData.sourceThreadId || !contextData.targetThreadId) {\n  throw new Error('Missing thread IDs. SourceThreadId: ' + !!contextData.sourceThreadId + ', TargetThreadId: ' + !!contextData.targetThreadId);\n}\n\n// Get conversation_id from one of the conversations (they should be the same)\n// We can extract this from the original request or use a default\nconst conversationId = $('Router1').first().json.conversationId || 'default_conversation';\n\nconst combinedThread = {\n  // Remove _id to let MongoDB auto-generate\n  conversation_id: conversationId,\n  source_message_id: null,\n  selected_text: 'Combined context from ' + contextData.sourceThreadId + ' and ' + contextData.targetThreadId,\n  title: contextData.title,\n  summary: combinedSummary,\n  created_at: new Date().toISOString()\n};\n\nconst connection = {\n  from_thread_id: contextData.sourceThreadId,\n  to_thread_id: contextData.targetThreadId,\n  combined_thread_id: null, // Will be set after MongoDB insert\n  created_at: new Date().toISOString()\n};\n\nreturn [{ json: { combinedThread, connection } }];\n"
+      },
+      "id": "ffdd6584-8987-4100-9b86-e78499be2abc",
+      "name": "Prepare Connect Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1424,
+        268
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "threads",
+        "fields": "={{ $json.keys().slice(0,1).join(\",\") }}",
+        "options": {}
+      },
+      "id": "e75f8ab8-6711-4eb9-810e-3e567e57d87c",
+      "name": "Store Combined Thread",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1,
+      "position": [
+        1712,
+        172
+      ],
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "connections",
+        "fields": "={{ $json.keys().slice(1,2).join(\",\") }}",
+        "options": {}
+      },
+      "id": "08311cff-dc28-451c-86cb-5c21b32f971d",
+      "name": "Store Connection",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1,
+      "position": [
+        1712,
+        364
+      ],
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const combinedThreadId = $('Store Combined Thread').first().json._id;\nconst connectionId = $('Store Connection').first().json._id;\n\nreturn [{\n  json: {\n    _id: connectionId,\n    combined_thread_id: combinedThreadId\n  }\n}];"
+      },
+      "id": "456a70ec-8211-4773-8e51-1984bd8a174e",
+      "name": "Prepare Update Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        268
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "collection": "connections",
+        "updateKey": "_id",
+        "fields": "combined_thread_id",
+        "options": {}
+      },
+      "id": "e802a5eb-96d9-4aff-8e44-22e269268858",
+      "name": "Update Connection",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1,
+      "position": [
+        2384,
+        268
+      ],
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const combinedThreadResult = $('Store Combined Thread').first().json;\nconst connectionResult = $('Store Connection').first().json;\nconst summaryData = $('Summary Agent1').first().json;\n\nreturn [{\n  json: {\n    success: true,\n    message: 'Threads connected successfully',\n    combinedThreadId: combinedThreadResult._id,\n    connectionId: connectionResult._id,\n    summary: summaryData.output || summaryData.response || summaryData.text\n  }\n}];"
+      },
+      "id": "392f5bc6-87a0-49fb-8bc6-ef327bf626ad",
+      "name": "Connect Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2608,
+        268
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "/:operation",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "9e8f3628-4653-443c-b17e-c1d7d5784d2e",
+      "name": "Webhook1",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -464,
+        -116
+      ],
+      "webhookId": "51977188-fc75-4e43-a7fc-174d14de7dc6"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get operation from path parameter\nconst params = $input.first().json.params || {};\nconst body = $input.first().json.body || {};\nconst operation = params.operation;\n\nconsole.log('Operation:', operation);\nconsole.log('Body:', JSON.stringify(body, null, 2));\n\nif (!operation) {\n  throw new Error('No operation specified in URL');\n}\n\n// Pass along the data with operation\nreturn [{ json: { ...body, _operation: operation } }];"
+      },
+      "id": "ba277c5d-7eeb-457f-b023-2f278b24adf5",
+      "name": "Router1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        -116
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json._operation }}",
+                    "rightValue": "chat.message",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "chat"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json._operation }}",
+                    "rightValue": "thread.create",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "create"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json._operation }}",
+                    "rightValue": "thread.message",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "threadMsg"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json._operation }}",
+                    "rightValue": "threads.connect",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "connect"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "aa45ff3c-ed11-44ce-bb18-23b1576a6d05",
+      "name": "Switch1",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        -16,
+        -164
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "try {\n  const messages = $input.all();\n  const requestData = $('Router1').first().json;\n\n  console.log('Raw input data:', JSON.stringify($input.all(), null, 2));\n  console.log('Messages received:', messages ? messages.length : 'undefined');\n  console.log('Request data:', JSON.stringify(requestData, null, 2));\n\n  // Handle case where no messages exist yet (first conversation)\n  let history = [];\n  if (messages && messages.length > 0) {\n    // Filter out any invalid messages and format for AI context\n    history = messages\n      .filter(item => item && item.json && item.json.message_type && item.json.content)\n      .map(item => ({\n        role: item.json.message_type === 'user' ? 'user' : 'assistant',\n        content: item.json.content\n      }));\n  }\n\n  console.log('Formatted history:', JSON.stringify(history, null, 2));\n\n  const result = {\n    ...requestData,\n    history: history\n  };\n\n  console.log('Final result:', JSON.stringify(result, null, 2));\n  return [{ json: result }];\n\n} catch (error) {\n  console.error('Error in Prepare Chat Context:', error.message);\n  console.error('Stack:', error.stack);\n  throw error;\n}"
+      },
+      "id": "6d4f2128-922f-435e-a60f-882a074d2790",
+      "name": "Prepare Chat Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        -788
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message || '' }}",
+        "options": {
+          "systemMessage": "={{ ($json.systemPrompt || 'You are a helpful assistant.') + ($json.threadContext?.selectedText ? '\\n\\nYou have access to the following focused context:\\n\\nTitle: ' + ($json.threadContext.title || 'Thread') + '\\nContent: \\\"' + $json.threadContext.selectedText + '\\\"' + ($json.threadContext.summary ? '\\nSummary: ' + $json.threadContext.summary : '') : '') + (Array.isArray($json.history) && $json.history.length ? '\\n\\nPrevious conversation:\\n' + $json.history.map(m => m.role.charAt(0).toUpperCase() + m.role.slice(1) + ': ' + m.content).join('\\n') : '') }}"
+        }
+      },
+      "id": "9c9f1df5-8b48-4781-a1f8-de4767da43a7",
+      "name": "Chat Agent1",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        656,
+        -1040
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst response = input.response || input.output || input.text || '';\nreturn [{ json: { answer: response } }];"
+      },
+      "id": "160d643d-03b8-467f-ba1c-3cca535e11f1",
+      "name": "Format Chat Response1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1072,
+        -1032
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $('Router1').first().json;\nconst userMessage = {\n  conversation_id: body.conversationId,\n  message_type: 'user',\n  content: body.message,\n  timestamp: new Date().toISOString(),\n  thread_id: null\n};\nreturn [{ json: userMessage }];"
+      },
+      "id": "3010ac59-fe35-44c6-8659-8640a06adab5",
+      "name": "Prepare User Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -596
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "conversations",
+        "fields": "={{$json.keys().join(',')}}",
+        "options": {}
+      },
+      "id": "b27c8ae5-9ab8-422e-93a2-9eeb7987f8a8",
+      "name": "Store User Message",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1,
+      "position": [
+        1072,
+        -596
+      ],
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const aiResponse = $('Chat Agent1').first().json;\nconst originalInput = $('Router1').first().json;\nconst assistantMessage = {\n  conversation_id: originalInput.conversationId,\n  message_type: 'assistant',\n  content: aiResponse.output || aiResponse.text || aiResponse.response,\n  timestamp: new Date().toISOString(),\n  thread_id: null\n};\nreturn [{ json: assistantMessage }];"
+      },
+      "id": "3b4cc79e-799a-4919-a311-a6725bb831ab",
+      "name": "Prepare AI Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1072,
+        -840
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "conversations",
+        "fields": "={{$json.keys().join(',')}}",
+        "options": {}
+      },
+      "id": "9d386826-67b0-4a63-850c-2b20c48d0b90",
+      "name": "Store AI Message",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1,
+      "position": [
+        1424,
+        -840
+      ],
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "collection": "threads",
+        "options": {
+          "limit": 1
+        },
+        "query": "={\"_id\": \"{{ $json.threadId }}\"}"
+      },
+      "id": "f3e0017e-000b-41e7-90b8-174ce828a616",
+      "name": "Get Thread1",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1,
+      "position": [
+        208,
+        -212
+      ],
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message || '' }}",
+        "options": {
+          "systemMessage": "={{ ($json.systemPrompt || 'You are a helpful assistant.') + '\\n\\nYou have access to the following thread context:\\n\\nThread: ' + ($json.thread.title || 'Untitled Thread') + '\\nHighlighted Text: \\\"' + ($json.thread.selected_text || '') + '\\\"' + ($json.thread.summary ? '\\nThread Summary: ' + $json.thread.summary : '') + (Array.isArray($json.history) && $json.history.length ? '\\n\\nPrevious messages in this thread:\\n' + $json.history.map(m => m.role.charAt(0).toUpperCase() + m.role.slice(1) + ': ' + m.content).join('\\n') : '') }}"
+        }
+      },
+      "id": "39f221f1-6918-4d04-afc6-109600f4c7c2",
+      "name": "Thread Agent1",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        -464
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst response = input.response || input.output || input.text || '';\nreturn [{ json: { answer: response } }];"
+      },
+      "id": "7f45ebc1-99ca-4e0c-88ea-631a78b83cc9",
+      "name": "Format Thread Response1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1712,
+        -456
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $('Router1').first().json;\nconst threadData = $('Get Thread1').first().json;\nconst userMessage = {\n  conversation_id: threadData.conversation_id,\n  message_type: 'user',\n  content: body.message,\n  timestamp: new Date().toISOString(),\n  thread_id: body.threadId\n};\nreturn [{ json: userMessage }];"
+      },
+      "id": "65ecdc91-72a6-4cfa-8bc7-71d71d03a52a",
+      "name": "Prepare Thread User Msg",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1424,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "conversations",
+        "fields": "={{$json.keys().join(',')}}",
+        "options": {}
+      },
+      "id": "967c6910-6aee-4144-a495-8091bd679e92",
+      "name": "Store Thread User Msg",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1,
+      "position": [
+        1712,
+        -20
+      ],
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const aiResponse = $('Thread Agent1').first().json;\nconst originalInput = $('Router1').first().json;\nconst threadData = $('Get Thread1').first().json;\nconst assistantMessage = {\n  conversation_id: threadData.conversation_id,\n  message_type: 'assistant',\n  content: aiResponse.output || aiResponse.text || aiResponse.response,\n  timestamp: new Date().toISOString(),\n  thread_id: originalInput.threadId\n};\nreturn [{ json: assistantMessage }];"
+      },
+      "id": "9e5b7653-44de-4fb4-b229-d088f86a5043",
+      "name": "Prepare Thread AI Msg",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1712,
+        -264
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "conversations",
+        "fields": "={{$json.keys().join(',')}}",
+        "options": {}
+      },
+      "id": "fbc48be5-0fa0-4f0b-b247-0b265e4d46bf",
+      "name": "Store Thread AI Msg",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1,
+      "position": [
+        1936,
+        -264
+      ],
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all the conversation history from the Merge node\nconst allData = $input.all();\n\nconsole.log('Total merged items:', allData.length);\n\n// Group conversations by thread_id\nconst threadGroups = {};\nallData.forEach(item => {\n  const threadId = item.json.thread_id;\n  if (!threadGroups[threadId]) {\n    threadGroups[threadId] = [];\n  }\n  threadGroups[threadId].push(item.json);\n});\n\nconst threadIds = Object.keys(threadGroups);\nif (threadIds.length !== 2) {\n  throw new Error(`Expected 2 threads, but found ${threadIds.length}`);\n}\n\n// Format conversation history for each thread\nconst formatHistory = (messages) => {\n  if (!messages || messages.length === 0) return 'No conversation history';\n  return messages\n    .filter(m => m.message_type && m.content)\n    .map(m => `${m.message_type === 'user' ? 'User' : 'AI'}: ${m.content}`)\n    .join('\\n');\n};\n\n// Get the two thread IDs and their conversations\nconst [threadId1, threadId2] = threadIds;\nconst thread1Messages = threadGroups[threadId1];\nconst thread2Messages = threadGroups[threadId2];\n\n// Extract thread titles from the conversation context if available\n// Otherwise use thread IDs\nconst thread1Title = `Thread ${threadId1}`;\nconst thread2Title = `Thread ${threadId2}`;\n\nconst thread1Conversation = formatHistory(thread1Messages);\nconst thread2Conversation = formatHistory(thread2Messages);\n\nconst combinedThreadId = new Date().getTime().toString();\nconst title = `Combined: ${thread1Title} + ${thread2Title}`;\n\n// Create comprehensive prompt with full conversation context\nconst prompt = `Create a brief combined context (<=120 words) integrating these two thread conversations.\n\nSynthesize how these threads relate and what insights emerge from combining them. Focus on:\n1. Common themes or concepts between the threads\n2. How the knowledge from one thread enhances understanding of the other\n3. New insights that emerge from their combination`;\n\nreturn [{ \n  json: { \n    sourceThreadId: threadId1,\n    targetThreadId: threadId2,\n    combinedThreadId, \n    title,\n    prompt,\n    thread1Conversation,\n    thread2Conversation\n  } \n}];\n"
+      },
+      "id": "bd48997e-8940-4b7c-b64c-08125f63ed10",
+      "name": "Prepare Connect1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        268
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}\n\n\nThread1 Conversation: {{ $json.thread1Conversation }}\n\nThread2 Conversation: {{ $json.thread2Conversation }}",
+        "options": {
+          "systemMessage": "You are an expert at summarizing and integrating context. Create concise, meaningful summaries that capture the essence of both threads."
+        }
+      },
+      "id": "64ebde6a-a387-45b2-b102-ac996caeae1e",
+      "name": "Summary Agent1",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        1008,
+        268
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "error",
+              "value": "={{ 'Unknown operation: ' + $json._operation }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7e3b208c-01a8-428b-bca5-6a8fe93769d1",
+      "name": "Error Response1",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        208,
+        556
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "gemini-2.5-flash"
+        },
+        "options": {}
+      },
+      "type": "CUSTOM.lmChatTrimbleGateway",
+      "typeVersion": 1,
+      "position": [
+        728,
+        -816
+      ],
+      "id": "fd2f71ab-4a7d-4e4d-9694-9d4fa3ae1ac3",
+      "name": "Chat Model1",
+      "credentials": {
+        "trimbleModelGatewayOAuth2Api": {
+          "id": "VYJoPiD1VnibPem0",
+          "name": "Trimble Identity account 18"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "gemini-2.5-flash"
+        },
+        "options": {}
+      },
+      "type": "CUSTOM.lmChatTrimbleGateway",
+      "typeVersion": 1,
+      "position": [
+        1432,
+        -240
+      ],
+      "id": "c04421b1-4385-42e0-82c2-ec3aaa1ea125",
+      "name": "Thread Model1",
+      "credentials": {
+        "trimbleModelGatewayOAuth2Api": {
+          "id": "VYJoPiD1VnibPem0",
+          "name": "Trimble Identity account 18"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "gemini-2.5-flash"
+        },
+        "options": {}
+      },
+      "type": "CUSTOM.lmChatTrimbleGateway",
+      "typeVersion": 1,
+      "position": [
+        1080,
+        492
+      ],
+      "id": "eb7d60fc-f87c-4b31-bf47-73bd7f6c1f40",
+      "name": "Summary Model1",
+      "credentials": {
+        "trimbleModelGatewayOAuth2Api": {
+          "id": "VYJoPiD1VnibPem0",
+          "name": "Trimble Identity account 18"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "collection": "conversations",
+        "options": {
+          "limit": 20
+        },
+        "query": "={\n  \"conversation_id\": \"{{ $json.conversationId }}\",\n  \"thread_id\": null\n} "
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        208,
+        -788
+      ],
+      "id": "462046f0-9ec5-4987-a9b4-14513ee84979",
+      "name": "Get Chat History",
+      "alwaysOutputData": true,
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "collection": "conversations",
+        "options": {
+          "limit": 20
+        },
+        "query": "={\"conversation_id\": \"{{ $json.conversation_id }}\"} "
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        -212
+      ],
+      "id": "7d638b2f-321b-406e-82ba-6a2a64a7a137",
+      "name": "Get Thread History",
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1936,
+        268
+      ],
+      "id": "a0e45f59-bbb2-4104-b3b2-cd9113f6b415",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "collection": "conversations",
+        "options": {},
+        "query": "={\"thread_id\": \"{{ $('Switch1').item.json.threadId1 }}\"}"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        208,
+        172
+      ],
+      "id": "58e21e84-88fe-4acd-8c0f-4231a1053d26",
+      "name": "Get Source Thread History",
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "collection": "conversations",
+        "options": {},
+        "query": "={\"thread_id\": \"{{ $('Switch1').item.json.threadId2 }}\"}"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        208,
+        364
+      ],
+      "id": "5348e865-b678-4491-bcb7-83c0f433f93b",
+      "name": "Get Target Thread History",
+      "credentials": {
+        "mongoDb": {
+          "id": "7WyUSjNqb4ZWpvAD",
+          "name": "MongoForChat"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        432,
+        268
+      ],
+      "id": "5336f828-f483-420f-82e0-c48a36363eb9",
+      "name": "Merge1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Prepare Thread": {
+      "main": [
+        [
+          {
+            "node": "Insert Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Thread": {
+      "main": [
+        [
+          {
+            "node": "Thread Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Thread": {
+      "main": [
+        [
+          {
+            "node": "Get Thread History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Thread Context": {
+      "main": [
+        [
+          {
+            "node": "Thread Agent1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Thread User Msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Connect Data": {
+      "main": [
+        [
+          {
+            "node": "Store Combined Thread",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Store Connection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Combined Thread": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Update Data": {
+      "main": [
+        [
+          {
+            "node": "Update Connection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Connection": {
+      "main": [
+        [
+          {
+            "node": "Connect Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Connection": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Prepare Chat Context": {
+      "main": [
+        [
+          {
+            "node": "Chat Agent1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare User Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook1": {
+      "main": [
+        [
+          {
+            "node": "Router1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router1": {
+      "main": [
+        [
+          {
+            "node": "Switch1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch1": {
+      "main": [
+        [
+          {
+            "node": "Get Chat History",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Thread",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Thread1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Source Thread History",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Target Thread History",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error Response1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Agent1": {
+      "main": [
+        [
+          {
+            "node": "Format Chat Response1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare AI Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare User Message": {
+      "main": [
+        [
+          {
+            "node": "Store User Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare AI Message": {
+      "main": [
+        [
+          {
+            "node": "Store AI Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Thread1": {
+      "main": [
+        [
+          {
+            "node": "Validate Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thread Agent1": {
+      "main": [
+        [
+          {
+            "node": "Format Thread Response1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Thread AI Msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Thread User Msg": {
+      "main": [
+        [
+          {
+            "node": "Store Thread User Msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Thread AI Msg": {
+      "main": [
+        [
+          {
+            "node": "Store Thread AI Msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Connect1": {
+      "main": [
+        [
+          {
+            "node": "Summary Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary Agent1": {
+      "main": [
+        [
+          {
+            "node": "Prepare Connect Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Chat Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thread Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Thread Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summary Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Chat History": {
+      "main": [
+        [
+          {
+            "node": "Prepare Chat Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Thread History": {
+      "main": [
+        [
+          {
+            "node": "Prepare Thread Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Prepare Update Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Source Thread History": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Target Thread History": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "Prepare Connect1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "8fc31869-72da-4989-a0df-014dda6818e4",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9864951ea4472b9d0ea716c66bb2527efb446aa6309ab9f74077ab1db432402b"
+  },
+  "id": "WGsiCRc7GY1lIAPL",
+  "tags": []
+}
